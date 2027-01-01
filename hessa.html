@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>سبورة</title>
-<link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Tajawal:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Tajawal:wght@400;700&family=Noto+Naskh+Arabic&family=Aref+Ruqaa&display=swap" rel="stylesheet">
 <style>
-:root{--wall:#e9eef0;--ink:#14303a;--board:#1f4d44;--wood:#b98a52;--card:#fff}
+:root{--wall:#e9eef0;--ink:#14303a;--board:#000;--wood:#b98a52;--card:#fff}
 *{box-sizing:border-box}
 body{margin:0;background:var(--wall);color:var(--ink);font:16px Tajawal,sans-serif}
 main{max-width:620px;margin:auto;padding:12px}
@@ -15,7 +15,7 @@ h2{font:24px Lalezar,sans-serif;margin:20px 0 8px}
 canvas{display:block;width:100%;aspect-ratio:3/4;background:var(--board);border:8px solid var(--wood);border-radius:6px}
 body.teacher canvas{touch-action:none;cursor:crosshair}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
-button,input{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #a9bcc2;background:var(--card);color:var(--ink)}
+button,input,select{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #a9bcc2;background:var(--card);color:var(--ink)}
 button[aria-pressed=true]{outline:3px solid var(--ink)}
 input{flex:1;min-width:140px}
 ul{list-style:none;padding:0}
@@ -23,16 +23,24 @@ li{display:flex;justify-content:space-between;gap:8px;padding:12px 0;border-bott
 a{color:#0b5c8c;font-weight:700}
 .t{display:none}
 body.teacher .t{display:flex}
-#msg{color:#8a2d12;word-break:break-all}
+#msg{position:fixed;bottom:8px;left:8px;right:8px;margin:0;padding:10px;border-radius:8px;background:#fff3cd;color:#8a2d12;word-break:break-all;z-index:2}
+#msg:empty{display:none}
+button.sw{width:40px;height:40px;padding:0;border-radius:50%;background:var(--sw)}
 </style>
 </head>
 <body>
 <main>
 <h1>سبورة</h1>
 <div class="row t" id="tools">
-  <button data-c="#ffffff" aria-pressed="true">أبيض</button>
-  <button data-c="#ffd84d">أصفر</button>
-  <button data-c="#ff9a8a">أحمر</button>
+  <button class="sw" data-c="#ffffff" style="--sw:#ffffff" aria-label="أبيض" title="أبيض" aria-pressed="true"></button>
+  <button class="sw" data-c="#ffd84d" style="--sw:#ffd84d" aria-label="أصفر" title="أصفر" aria-pressed="false"></button>
+  <button class="sw" data-c="#ff9a3c" style="--sw:#ff9a3c" aria-label="برتقالي" title="برتقالي" aria-pressed="false"></button>
+  <button class="sw" data-c="#ff5a5a" style="--sw:#ff5a5a" aria-label="أحمر" title="أحمر" aria-pressed="false"></button>
+  <button class="sw" data-c="#ff7ac8" style="--sw:#ff7ac8" aria-label="وردي" title="وردي" aria-pressed="false"></button>
+  <button class="sw" data-c="#b48cff" style="--sw:#b48cff" aria-label="بنفسجي" title="بنفسجي" aria-pressed="false"></button>
+  <button class="sw" data-c="#4d8dff" style="--sw:#4d8dff" aria-label="أزرق" title="أزرق" aria-pressed="false"></button>
+  <button class="sw" data-c="#4de1ff" style="--sw:#4de1ff" aria-label="سماوي" title="سماوي" aria-pressed="false"></button>
+  <button class="sw" data-c="#5ee27a" style="--sw:#5ee27a" aria-label="أخضر" title="أخضر" aria-pressed="false"></button>
   <button data-c="erase">ممحاة</button>
   <button id="undo">تراجع</button>
   <button id="clear">امسح الكل</button>
@@ -43,6 +51,17 @@ body.teacher .t{display:flex}
   <button id="savemeet">احفظ رابط الحصة</button>
 </div>
 <p id="vmsg" role="status"></p>
+<div class="row t">
+  <input id="txt" placeholder="اكتب النص هنا">
+  <select id="font" aria-label="نوع الخط"><option value="Noto Naskh Arabic">خط النسخ</option><option value="Aref Ruqaa">خط الرقعة</option></select>
+  <button id="textmode" aria-pressed="false">ضع النص</button>
+</div>
+<div class="row t">
+  <label>PDF أو صورة: <input id="doc" type="file" accept="application/pdf,image/*"></label>
+  <button id="prev" hidden>الصفحة السابقة</button>
+  <span id="page"></span>
+  <button id="next" hidden>الصفحة التالية</button>
+</div>
 <canvas id="cv" width="900" height="1200"></canvas>
 <p id="msg" role="status"></p>
 
@@ -83,6 +102,7 @@ const fail = () => say("العملية ماتمتش. راجع النت والق�
 const cv = $("cv"), g = cv.getContext("2d");
 const strokesRef = ref(db,"board/strokes");
 const strokes = new Map();
+const bg = new Image();
 let teacher = false, color = "#ffffff", cur = null, curRef = null, last = 0, queued = false;
 
 function draw(){
@@ -92,7 +112,17 @@ function draw(){
   const list = [...strokes];
   if(cur) list.push([curRef.key,cur]);
   const seen = new Map(list);
+  const back = seen.get("_bg");
+  seen.delete("_bg");
   for(const s of seen.values()){
+    if(s.t){
+      g.globalCompositeOperation = "source-over";
+      g.fillStyle = s.c;
+      g.font = `48px "${s.f}"`;
+      g.direction = "rtl"; g.textAlign = "right";
+      g.fillText(s.t,s.p[0],s.p[1],Math.max(s.p[0]-10,200));
+      continue;
+    }
     const p = s.p || [];
     g.globalCompositeOperation = s.c === "erase" ? "destination-out" : "source-over";
     g.strokeStyle = s.c === "erase" ? "#000" : s.c;
@@ -101,6 +131,15 @@ function draw(){
     g.moveTo(p[0],p[1]);
     for(let i=0;i<p.length;i+=2) g.lineTo(p[i],p[i+1]);
     g.stroke();
+  }
+  // الصورة بتترسم ورا الكتابة، فالممحاة ماتمسحهاش
+  if(back){
+    if(bg.src !== back.img) bg.src = back.img;
+    if(bg.complete && bg.naturalWidth){
+      const k = Math.min(900/bg.naturalWidth,1200/bg.naturalHeight), w = bg.naturalWidth*k, h = bg.naturalHeight*k;
+      g.globalCompositeOperation = "destination-over";
+      g.drawImage(bg,(900-w)/2,(1200-h)/2,w,h);
+    }
   }
 }
 const redraw = () => { if(!queued){ queued = true; requestAnimationFrame(draw); } };
@@ -118,6 +157,13 @@ const send = () => set(curRef,{c:cur.c,p:cur.p}).catch(fail);
 cv.onpointerdown = e => {
   if(!teacher || cur) return;
   cv.setPointerCapture(e.pointerId);
+  if($("textmode").getAttribute("aria-pressed") === "true"){
+    const t = $("txt").value.trim();
+    if(!t) return say("اكتب النص الأول.");
+    say("");
+    set(push(strokesRef),{c:color === "erase" ? "#ffffff" : color, t, f:$("font").value, p:point(e)}).catch(fail);
+    return;
+  }
   curRef = push(strokesRef);
   cur = {c:color,p:point(e),id:e.pointerId};
   redraw();
@@ -138,10 +184,11 @@ cv.onpointerup = cv.onpointercancel = e => {
 
 document.querySelectorAll("[data-c]").forEach(b => b.onclick = () => {
   color = b.dataset.c;
+  $("textmode").setAttribute("aria-pressed","false");
   document.querySelectorAll("[data-c]").forEach(x => x.setAttribute("aria-pressed",x === b));
 });
 $("undo").onclick = () => {
-  const k = [...strokes.keys()].sort().pop();
+  const k = [...strokes.keys()].filter(x => x !== "_bg").sort().pop();
   if(k) remove(ref(db,"board/strokes/"+k)).catch(fail);
 };
 let armed = 0;
@@ -180,6 +227,62 @@ $("add").onclick = () => {
 $("in").onclick = () => signInWithEmailAndPassword(auth,$("email").value.trim(),$("pass").value)
   .catch(() => say("الإيميل أو كلمة السر غلط، أو الدخول بالإيميل مش مفعّل."));
 $("out").onclick = () => signOut(auth).then(() => location.reload());
+
+// الخطوط والكتابة
+bg.onload = redraw;
+["Noto Naskh Arabic","Aref Ruqaa"].forEach(f => document.fonts.load(`48px "${f}"`,"أبجد").then(redraw));
+$("textmode").onclick = () => $("textmode").setAttribute("aria-pressed",$("textmode").getAttribute("aria-pressed") !== "true");
+
+// PDF والصور
+let pdf = null, page = 1, busy = false;
+const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/";
+// كل ملف أو صفحة جديدة بتبدأ بسبورة نضيفة
+const show = (src,w,h) => {
+  const k = Math.min(900/w,1200/h,1), c = document.createElement("canvas");
+  c.width = Math.round(w*k); c.height = Math.round(h*k);
+  const x = c.getContext("2d");
+  x.fillStyle = "#fff"; x.fillRect(0,0,c.width,c.height);
+  x.drawImage(src,0,0,c.width,c.height);
+  return set(strokesRef,{_bg:{img:c.toDataURL("image/jpeg",.8),p:[0,0]}});
+};
+async function showPage(n){
+  const pg = await pdf.getPage(n);
+  const v = pg.getViewport({scale:1});
+  const vp = pg.getViewport({scale:Math.min(900/v.width,1200/v.height)});
+  const c = document.createElement("canvas");
+  c.width = vp.width; c.height = vp.height;
+  await pg.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;
+  await show(c,c.width,c.height);
+  page = n;
+  $("page").textContent = `${n} من ${pdf.numPages}`;
+}
+const run = async job => {
+  if(busy) return;
+  busy = true; say("جاري التحميل...");
+  try{ await job(); say(""); }
+  catch(e){ console.error(e); say("الملف مافتحش. راجع النت والقواعد وجرّب تاني."); }
+  busy = false;
+};
+$("doc").onchange = () => {
+  const f = $("doc").files[0];
+  if(!f) return;
+  run(async () => {
+    pdf = null; $("prev").hidden = $("next").hidden = true; $("page").textContent = "";
+    if(f.type === "application/pdf" || /\.pdf$/i.test(f.name)){
+      const lib = await import(PDFJS+"pdf.min.mjs");
+      lib.GlobalWorkerOptions.workerSrc = PDFJS+"pdf.worker.min.mjs";
+      pdf = await lib.getDocument({data:await f.arrayBuffer()}).promise;
+      await showPage(1);
+      $("prev").hidden = $("next").hidden = pdf.numPages < 2;
+    } else {
+      const img = await createImageBitmap(f);
+      await show(img,img.width,img.height);
+    }
+    $("doc").value = "";
+  });
+};
+$("prev").onclick = () => { if(pdf && page > 1) run(() => showPage(page-1)); };
+$("next").onclick = () => { if(pdf && page < pdf.numPages) run(() => showPage(page+1)); };
 
 // الصوت عن طريق Google Meet
 let meetUrl = "";
